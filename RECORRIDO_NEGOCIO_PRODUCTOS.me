@@ -1,0 +1,133 @@
+# Recorrido: registrar un negocio y publicar productos
+
+Hay dos recorridos distintos: el portal independiente de negocios usa REST y
+permite registrar negocios, administrar productos/ofertas y operar pedidos; los
+paneles administrativos tradicionales usan GraphQL y aún no tienen todas sus
+mutaciones implementadas en el backend local.
+
+## Antes de empezar
+
+- Inicia el modo que quieres probar desde `Iniciar-Enatega.bat`.
+- El panel multivendedor abre en `http://localhost:3001`; el monovendedor, en
+  `http://localhost:3002`.
+- Inicia sesión con una cuenta que tenga el rol apropiado. Los permisos reales
+  dependen del backend al que esté conectado el panel.
+- El backend Django local (`http://127.0.0.1:8000/graphql`) todavía no expone
+  las mutaciones de administración de vendedores, tiendas, categorías ni
+  productos para esos paneles. Por tanto, sus pantallas existen, pero al guardar
+  contra ese endpoint GraphQL el alta no se completa. Esto no afecta al portal
+  REST independiente, que sí persiste negocios, catálogo, ofertas y pedidos.
+  Consulta
+  [BACKEND_FALTANTES.md](./BACKEND_FALTANTES.md).
+
+## Recorrido implementado: portal REST de negocios
+
+1. Inicia Django con la opción `7` de `Iniciar-Enatega.bat` y elige `K` para
+   abrir el portal web en `http://localhost:3004` (o la URL HTTPS que imprima
+   el lanzador para pruebas desde Internet).
+2. Usa **Registrar negocio** para crear la cuenta con email y contraseña.
+   Google requiere que el Client ID esté configurado tanto en Django como en
+   el portal.
+3. Inicia sesión y configura los datos, ubicación, cobertura y horarios del
+   negocio.
+4. Desde el portal web agrega categorías, productos con su variación/precio
+   principal y ofertas. Estas operaciones usan el API REST y persisten en la
+   base de datos Django.
+5. Para pedidos, el cliente puede confirmar un pedido COD desde el sitio o la
+   app compatible. El negocio lo consulta desde el portal o la ruta móvil
+   `/business-portal`, cambia su estado y solicita asignación automática de
+   repartidor.
+6. La app móvil del negocio puede mostrar los importes en CRC o USD y recibir
+   avisos Expo. El selector solo cambia la presentación; el pedido nuevo queda
+   almacenado en CRC. Push requiere teléfono físico, permisos y `projectId`
+   Expo.
+
+El portal REST es un flujo separado: sus operaciones no habilitan
+automáticamente las mutaciones GraphQL de las pantallas tradicionales de los
+paneles ni el detalle completo del catálogo en todas las webs.
+
+## Opción A: crear un vendedor y su tienda desde superadministración
+
+1. Abre el panel multivendedor en `http://localhost:3001` o el panel
+   monovendedor en `http://localhost:3002` e inicia sesión como
+   superadministrador.
+2. Ve a **General → Vendedores**: `/general/vendors`.
+3. Usa el formulario de vendedor para crear la cuenta y completar sus datos.
+   Esta pantalla también contiene la gestión de tiendas; el formulario de
+   tienda recopila detalles, ubicación y horarios.
+4. Asigna el propietario correcto a la tienda y guarda los datos. El formulario
+   de negocio incluye nombre/detalles y datos del propietario; la ubicación y
+   el horario se completan en pasos separados.
+5. Si el negocio debe administrarse como vendedor, entra con su cuenta y usa
+   **Admin vendedor → Tiendas** (`/admin/vendor/stores`). El botón **Add
+   Store** abre el mismo flujo de datos, ubicación y horario.
+6. Selecciona la tienda para entrar a su panel. Revisa perfil y configuración
+   general antes de añadir productos.
+
+En multivendedor, cada tienda es un comercio independiente del catálogo común.
+En monovendedor se configura el negocio único que abastece la tienda; el panel
+comparte muchas pantallas de administración, pero la web monovendedor presenta
+un catálogo de un solo negocio.
+
+## Opción B: cargar categorías y productos
+
+Con la tienda seleccionada, abre **Admin tienda → Gestión de productos**
+(`/admin/store/product-management`):
+
+1. **Categorías** — `/admin/store/product-management/category`: crea la
+   categoría y, si aplica, sus subcategorías e imagen.
+2. **Productos / comida** — `/admin/store/product-management/food`: crea el
+   producto dentro de una categoría; completa título, descripción, imagen,
+   precio/variaciones y disponibilidad.
+3. **Opciones y complementos** —
+   `/admin/store/product-management/options` y
+   `/admin/store/product-management/add-ons`: configura elecciones y extras
+   que pueden asociarse a las variaciones/productos.
+4. Verifica el catálogo desde la web pública del mismo modo:
+   - Multivendedor: `http://localhost:3000` y la página del comercio.
+   - Monovendedor: `http://localhost:3003`.
+
+El panel monovendedor añade la pantalla de ofertas en
+`/admin/store/product-management/deals`. La web solo mostrará datos que el
+backend conectado entregue como catálogo activo; crear registros en el panel
+no garantiza que aparezcan si la operación de guardado o la consulta pública
+no existe en ese backend.
+
+## Qué está implementado y qué bloquea el alta local
+
+| Parte del recorrido | Panel / cliente | Django local |
+| --- | --- | --- |
+| Formulario tradicional para vendedor y tienda | Existe en los paneles | CRUD y asignación segura de propietario pendientes en GraphQL; el registro sí funciona en el portal REST |
+| Categorías, productos, variaciones y extras | Pantallas y operaciones GraphQL cliente existen | Mutaciones CRUD pendientes en GraphQL; el portal REST permite categorías, producto con variación/precio principal y ofertas |
+| Consultar tiendas/catálogo | Las webs consultan GraphQL | Lecturas parciales y registros demo; revisar la operación concreta |
+| Subir imágenes desde el panel | Componentes de carga existen | Servicio/endpoint de almacenamiento de imágenes pendiente |
+| Mismo catálogo en mono y multivendedor | Son modos/paneles separados | No se sincroniza automáticamente entre el portal REST y las pantallas GraphQL tradicionales |
+
+Las operaciones cliente que señalan el recorrido tradicional incluyen `CreateVendor`,
+`CreateRestaurant`, `EditRestaurant`, `CreateCategory`, `EditCategory`,
+`CreateFood`, `EditFood`, además de opciones y complementos. El hecho de que
+el panel tenga estas operaciones no significa que estén implementadas en
+Django. En el backend local actual no se deben considerar disponibles en
+GraphQL hasta que se añadan y se prueben sus resolvers, validaciones y permisos.
+
+## Cómo probar el flujo cuando el backend esté conectado
+
+1. En el panel, crea un vendedor y su tienda y confirma que aparece en el
+   listado después de recargar.
+2. Selecciona esa tienda, crea una categoría y luego un producto con una
+   variación/precio.
+3. Abre la web del modo correspondiente y comprueba que la tienda, categoría y
+   producto se consultan desde el mismo backend.
+4. Revisa la respuesta de las mutaciones y consultas en la pestaña Network del
+   navegador. Si GraphQL responde que el campo/mutación no existe, el backend
+   seleccionado no implementa esa parte; no es un problema de Firebase.
+
+## Aviso de Firebase
+
+El aviso `Firebase config not ready yet` se origina en el manejador de
+notificaciones de la web cuando faltan valores de configuración para FCM. La
+configuración de Firebase se utiliza para notificaciones web push; no crea
+tiendas, no administra productos y no es requisito para consultar el catálogo.
+El catálogo y las cuentas dependen del servidor GraphQL configurado. Consulta
+[FIREBASE_Y_BACKEND.md](./FIREBASE_Y_BACKEND.md) para configurar push o dejarlo
+desactivado durante las pruebas.
